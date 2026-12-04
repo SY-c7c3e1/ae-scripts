@@ -19,7 +19,6 @@ A collection of free After Effects scripts for motion design and live concert vi
 | [SplitByDistance](./SplitByDistance/) | Auto-trace a single image and split each detected object into its own composition |
 | [ExpressionToMatchName](./ExpressionToMatchName/) | Convert expressions that reference effects/parameters by display name into language-independent matchName references (plus a revert tool) |
 | [RandomizeLayerStart](./RandomizeLayerStart/) | Randomize the start time of selected layers within the comp |
-| [AutoCropComposition](./AutoCropComposition/) | Detect the used area of a composition and crop it, shifting layers to match |
 | [CropLayersToCompSize](./CropLayersToCompSize/) | Wrap each layer into its own precomp sized to the composition |
 | [LoopComp](./LoopComp/) | Create a new composition that loops a portion of the original via Time Remap |
 | [LoopPrecomp](./LoopPrecomp/) | Precompose a comp for looping by splitting it at a given frame count |

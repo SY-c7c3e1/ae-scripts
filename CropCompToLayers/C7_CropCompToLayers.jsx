@@ -1,4 +1,4 @@
-// C7_CropCompToLayers.jsx  v1.0.0
+// C7_CropCompToLayers.jsx  v1.0.1
 // 選択レイヤーの表示範囲に合わせてコンポをクロップする（余白指定つき）
 //
 // ■ 使い方
@@ -29,7 +29,7 @@
 (function (thisObj) {
 
     var SCRIPT_NAME = "C7 Crop Comp To Layers";
-    var VERSION = "1.0.0";
+    var VERSION = "1.0.1";
     var SECTION = "C7_CropCompToLayers";
     var MAX_SAMPLES = 20000;   // レイヤー数 × フレーム数 の上限目安
 
@@ -52,9 +52,19 @@
         return (item && item instanceof CompItem) ? item : null;
     }
 
+    // テキスト・シェイプ・平面・フッテージ・ヌル・プリコンプが対象。
+    // カメラ・ライト・音声のみのレイヤーは除外
     function isMeasurable(layer) {
-        if (!(layer instanceof AVLayer)) return false;   // カメラ・ライトを除外（テキスト・シェイプは含む）
-        if (!layer.hasVideo) return false;               // 音声のみを除外
+        if (layer instanceof CameraLayer || layer instanceof LightLayer) return false;
+        var mn = "";
+        try { mn = layer.matchName; } catch (eMn) {}
+        if (mn === "ADBE Camera Layer" || mn === "ADBE Light Layer") return false;
+        var isTextOrShape = (mn === "ADBE Text Layer") || (mn === "ADBE Vector Layer") ||
+                            (layer instanceof TextLayer) || (layer instanceof ShapeLayer);
+        if (!isTextOrShape) {
+            try { if (!layer.hasVideo) return false; } catch (e) { return false; }
+        }
+        try { if (!layer.property("ADBE Effect Parade")) return false; } catch (e2) { return false; }
         return true;
     }
 
@@ -110,7 +120,7 @@
         var i;
         for (i = 0; i < sel.length; i++) {
             if (isMeasurable(sel[i])) targets.push(sel[i]);
-            else warnings.push(sel[i].name + "：映像を持たないレイヤーのためスキップ");
+            else warnings.push(sel[i].name + "：カメラ・ライト・音声のみのレイヤーのためスキップ");
         }
         if (targets.length === 0) {
             return { error: "計測できるレイヤーが選択されていません。", warnings: warnings };

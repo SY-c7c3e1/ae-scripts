@@ -6,7 +6,8 @@
   - そのレイヤーだけ Solo ON（※無効レイヤーはSolo操作しない）
   - 差し込んだ素材をプロジェクトの「prerenda」フォルダへ移動
       ・prerendaフォルダが無ければルートに作成
-      ・中に「+1125」のような日付フォルダがあれば、一番新しい日付のフォルダへ
+      ・「prerenda+1204」のような日付付きフォルダ（またはprerenda内の「+1204」）があれば、
+        一番新しい日付のフォルダへ
 */
 
 (function () {
@@ -91,28 +92,27 @@
     // ===== prerenda フォルダ振り分け =====
     var PRERENDER_FOLDER_NAME = "prerenda";
 
-    // prerendaフォルダを探す（ルート直下を優先）。無ければルートに作成
-    function getPrerenderFolder() {
-        var root = app.project.rootFolder;
-        var found = null;
-        for (var i = 1; i <= app.project.numItems; i++) {
-            var it = app.project.item(i);
-            if ((it instanceof FolderItem) && it.name === PRERENDER_FOLDER_NAME) {
-                if (it.parentFolder === root) return it;
-                if (!found) found = it;
-            }
-        }
-        if (found) return found;
-        return app.project.items.addFolder(PRERENDER_FOLDER_NAME);
-    }
-
-    // "+1125" / "+1125_修正" などから月日を取り出す。該当しなければ null
-    function parseDateFolderName(name) {
-        var m = /^\+(\d{2})(\d{2})/.exec(name);
-        if (!m) return null;
-        var mm = parseInt(m[1], 10), dd = parseInt(m[2], 10);
+    // 月日(MMDD)の数字として正しければ 1125 のような数値を返す。ダメなら null
+    function toMMDD(mmStr, ddStr) {
+        var mm = parseInt(mmStr, 10), dd = parseInt(ddStr, 10);
         if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
         return mm * 100 + dd;
+    }
+
+    // 「prerenda+1204」「prerenda_1204」「prerenda 1204」など → 1204。該当しなければ null
+    function parseNamedDateFolder(name) {
+        var m = /^prerenda[\s_\-]*\+?\s*(\d{2})(\d{2})(?!\d)/i.exec(name);
+        return m ? toMMDD(m[1], m[2]) : null;
+    }
+
+    // prerendaフォルダの中の「+1204」「+1204_修正」など → 1204。該当しなければ null
+    function parseSubDateFolder(name) {
+        var m = /^\+(\d{2})(\d{2})(?!\d)/.exec(name);
+        return m ? toMMDD(m[1], m[2]) : null;
+    }
+
+    function isPlainPrerender(folder) {
+        return folder.name.toLowerCase() === PRERENDER_FOLDER_NAME;
     }
 
     // 年をまたぐ場合（今日が1/5で+1228がある等）は、今日より先の日付を去年扱いにする
@@ -120,23 +120,41 @@
         return (mmdd > todayMMDD) ? (mmdd - 10000) : mmdd;
     }
 
-    // prerenda直下の日付フォルダのうち一番新しいもの。無ければ prerenda 自身
-    function getTargetFolder(prerender) {
+    // 入れ先のフォルダを決める
+    //   1. 日付付きのフォルダ（prerenda+1204 / prerenda内の+1204）のうち一番新しいもの
+    //   2. 無ければ prerenda フォルダ（ルート直下を優先）
+    //   3. それも無ければルートに prerenda を作成
+    function getTargetFolder() {
+        var root = app.project.rootFolder;
         var now = new Date();
         var todayMMDD = (now.getMonth() + 1) * 100 + now.getDate();
         var best = null, bestScore = null;
-        for (var i = 1; i <= prerender.numItems; i++) {
-            var it = prerender.item(i);
+        var plain = null;
+
+        for (var i = 1; i <= app.project.numItems; i++) {
+            var it = app.project.item(i);
             if (!(it instanceof FolderItem)) continue;
-            var mmdd = parseDateFolderName(it.name);
-            if (mmdd === null) continue;
-            var sc = dateScore(mmdd, todayMMDD);
-            if (best === null || sc > bestScore) {
-                best = it;
-                bestScore = sc;
+
+            var mmdd = parseNamedDateFolder(it.name);
+            if (mmdd === null && it.parentFolder && it.parentFolder !== root
+                    && isPlainPrerender(it.parentFolder)) {
+                mmdd = parseSubDateFolder(it.name);
+            }
+
+            if (mmdd !== null) {
+                var sc = dateScore(mmdd, todayMMDD);
+                if (best === null || sc > bestScore) {
+                    best = it;
+                    bestScore = sc;
+                }
+            } else if (isPlainPrerender(it)) {
+                if (!plain || (it.parentFolder === root && plain.parentFolder !== root)) plain = it;
             }
         }
-        return best || prerender;
+
+        if (best) return best;
+        if (plain) return plain;
+        return app.project.items.addFolder(PRERENDER_FOLDER_NAME);
     }
 
     function folderPath(folder) {
@@ -198,7 +216,7 @@
 
         // 差し込みできた素材だけ prerenda（の日付フォルダ）へ移動
         if (inserted.length > 0) {
-            var target = getTargetFolder(getPrerenderFolder());
+            var target = getTargetFolder();
             var moved = 0;
             for (var m = 0; m < inserted.length; m++) {
                 try {

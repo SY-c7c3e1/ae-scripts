@@ -20,6 +20,7 @@ A collection of free After Effects scripts for motion design and live concert vi
 | [ExpressionToMatchName](./ExpressionToMatchName/) | Convert expressions that reference effects/parameters by display name into language-independent matchName references (plus a revert tool) |
 | [RandomizeLayerStart](./RandomizeLayerStart/) | Randomize the start time of selected layers within the comp |
 | [CropLayersToCompSize](./CropLayersToCompSize/) | Wrap each layer into its own precomp sized to the composition |
+| [CropCompToLayers](./CropCompToLayers/) | Crop the comp to the bounds of the selected layers (text/shape supported), with per-side padding, motion-aware measuring over the work area, and even-size rounding |
 | [LoopComp](./LoopComp/) | Create a new composition that loops a portion of the original via Time Remap |
 | [LoopPrecomp](./LoopPrecomp/) | Precompose a comp for looping by splitting it at a given frame count |
 | [GridChartMaker](./GridChartMaker/) | Generate a grid color chart sized to the active composition |

@@ -97,7 +97,47 @@
         return "1" + letter;
     }
 
+    // 時間 time にマーカーがあるか調べる（半フレーム以内は同じ位置とみなす）。
+    //   あれば   → { exists: true,  idx: そのマーカーの番号 }
+    //   なければ → { exists: false, idx: 追加したときに入る番号 }
+    // idx はそのまま resolveSection に渡せる（「前にあるマーカー」が一致するため）。
+    function locate(mk, time, frameDuration) {
+        var half = frameDuration * 0.5;
+        var before = 0;
+        for (var i = 1; i <= mk.numKeys; i++) {
+            var t = mk.keyTime(i);
+            if (Math.abs(t - time) <= half) return { exists: true, idx: i };
+            if (t < time) before = i; else break;
+        }
+        return { exists: false, idx: before + 1 };
+    }
+
+    // time の位置に名前付きマーカーを打つ。既にマーカーがあれば名前だけ付け替える。
+    // 付けた後に全体の連番を振り直す。戻り値は付けたマーカーの番号。
+    // newMarkerValue: 空の MarkerValue を作る関数（AEでは new MarkerValue("")）
+    function addAt(mk, time, frameDuration, name, opts, newMarkerValue) {
+        var loc = locate(mk, time, frameDuration);
+        if (!loc.exists) {
+            mk.setValueAtTime(time, newMarkerValue());
+            loc = locate(mk, time, frameDuration);
+        }
+        setName(mk, loc.idx, name, opts);
+        return loc.idx;
+    }
+
+    // time の位置のマーカーを削除して連番を振り直す。消したら true。
+    function removeAt(mk, time, frameDuration, opts) {
+        var loc = locate(mk, time, frameDuration);
+        if (!loc.exists) return false;
+        mk.removeKey(loc.idx);
+        renumber(mk, opts);
+        return true;
+    }
+
     var ns = {
+        locate:       locate,
+        addAt:        addAt,
+        removeAt:     removeAt,
         resolveSection: resolveSection,
         stripNumber:  stripNumber,
         isNoNumber:   isNoNumber,

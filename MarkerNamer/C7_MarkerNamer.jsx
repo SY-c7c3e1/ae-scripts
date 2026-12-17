@@ -1,10 +1,13 @@
-// C7_MarkerNamer.jsx  v0.3
+// C7_MarkerNamer.jsx  v0.4
 // マーカーの名前付け＋コピー＆ペーストをまとめたパネル
 //
-// ■ 名前付け
-//   1. 音源レイヤーを選択
-//   2. CTIをマーカー上（またはその直後）に置く
-//   3. 名前ボタンを押す → 名前が付いて、CTIが次のマーカーへ移動
+// ■ 名前付け（v0.4〜 ボタンでマーカーを打つ）
+//   1. 音源レイヤーを選択（マーカーが無くてもOK）
+//   2. CTIを置きたい位置に動かす
+//   3. 名前ボタンを押す → その位置に名前付きマーカーが打たれる
+//   ※ CTIがちょうど既存マーカーの上なら、増やさず名前だけ付け替えて
+//     次のマーカーへ移動（◀ ▶ で移動しながらの付け直しも従来どおりできる）。
+//   ※ 「削除」で CTI 位置のマーカーを消す。
 //   ※ 連番（01_ など）は自動で振り直し。OPTS.noNumber の名前は番号なし。
 //   ※ A/B/C ボタンは「何番か」を自動で判断（1A→1B→2A…、2C の次の C は 3C）。
 //     ボタンには、今の位置で押したときに付く名前が表示される。
@@ -38,8 +41,11 @@
 
     var Core = MarkerNamerCore;
 
+    function newMarkerValue() { return new MarkerValue(""); }
+
     // ── AEへのアクセス ──────────────────────────────────────────
-    function getCtx(silent) {
+    // needMarkers: true ならマーカーが1つも無いときは止める（名前付けモード・移動用）
+    function getCtx(silent, needMarkers) {
         var comp = app.project.activeItem;
         if (!(comp && comp instanceof CompItem)) {
             if (!silent) alert("コンポジションを開いてください");
@@ -50,7 +56,7 @@
             return null;
         }
         var mk = comp.selectedLayers[0].property("ADBE Marker");
-        if (mk.numKeys === 0) {
+        if (needMarkers && mk.numKeys === 0) {
             if (!silent) alert("選択レイヤーにマーカーがありません");
             return null;
         }
@@ -67,13 +73,24 @@
     }
 
     // ── ボタンの動作 ────────────────────────────────────────────
-    function applyName(name, goNext) {
-        var ctx = getCtx(); if (!ctx) return;
-        app.beginUndoGroup("Marker Namer: " + (name === "" ? "消去" : name));
-        var idx = curIdx(ctx);
-        Core.setName(ctx.mk, idx, name, OPTS);
-        if (goNext) moveTo(ctx, idx + 1);
+    // CTI位置に名前付きマーカーを打つ。
+    // 既存マーカーの上なら名前だけ付け替えて、次のマーカーへ移動する。
+    function addName(name) {
+        var ctx = getCtx(false, false); if (!ctx) return;
+        var existed = Core.locate(ctx.mk, ctx.comp.time, ctx.comp.frameDuration).exists;
+        app.beginUndoGroup("Marker Namer: " + name);
+        var idx = Core.addAt(ctx.mk, ctx.comp.time, ctx.comp.frameDuration, name, OPTS, newMarkerValue);
+        if (existed) moveTo(ctx, idx + 1);
         app.endUndoGroup();
+        updateStatus();
+    }
+
+    function removeHere() {
+        var ctx = getCtx(false, false); if (!ctx) return;
+        app.beginUndoGroup("Marker Namer: 削除");
+        var ok = Core.removeAt(ctx.mk, ctx.comp.time, ctx.comp.frameDuration, OPTS);
+        app.endUndoGroup();
+        if (!ok) alert("CTIの位置にマーカーがありません");
         updateStatus();
     }
 
@@ -85,20 +102,26 @@
     }
 
     // プリセットボタン：A〜E は番号を自動で決めてから付ける
+    // 今の位置でそのボタンを押したら付く名前
+    function nameFor(ctx, p) {
+        if (!isSectionLetter(p)) return p;
+        var idx = Core.locate(ctx.mk, ctx.comp.time, ctx.comp.frameDuration).idx;
+        return Core.resolveSection(ctx.mk, idx, p, OPTS);
+    }
+
     function applyPreset(p) {
-        if (!isSectionLetter(p)) { applyName(p, true); return; }
-        var ctx = getCtx(); if (!ctx) return;
-        applyName(Core.resolveSection(ctx.mk, curIdx(ctx), p, OPTS), true);
+        var ctx = getCtx(false, false); if (!ctx) return;
+        addName(nameFor(ctx, p));
     }
 
     function step(dir) {
-        var ctx = getCtx(); if (!ctx) return;
+        var ctx = getCtx(false, true); if (!ctx) return;
         moveTo(ctx, curIdx(ctx) + dir);
         updateStatus();
     }
 
     function renumberOnly() {
-        var ctx = getCtx(); if (!ctx) return;
+        var ctx = getCtx(false, true); if (!ctx) return;
         app.beginUndoGroup("Marker Namer: 連番振り直し");
         Core.renumber(ctx.mk, OPTS);
         app.endUndoGroup();
@@ -140,7 +163,7 @@
     freeTxt.characters = 10;
     fGroup.add("button", undefined, "付ける").onClick = function () {
         var n = freeTxt.text.replace(/^\s+|\s+$/g, "");
-        if (n !== "") applyName(n, true);
+        if (n !== "") addName(n);
     };
 
     // 移動・操作
@@ -151,7 +174,7 @@
 
     var tools = win.add("group");
     tools.alignChildren = ["fill", "center"];
-    tools.add("button", undefined, "消去").onClick = function () { applyName("", false); };
+    tools.add("button", undefined, "削除").onClick = removeHere;
     tools.add("button", undefined, "連番振り直し").onClick = renumberOnly;
 
     // ── マーカーコピー ──────────────────────────────────────────
@@ -265,18 +288,22 @@
     };
 
     function updateStatus() {
-        var ctx = getCtx(true);
+        var ctx = getCtx(true, false);
         if (!ctx) {
             for (var j = 0; j < sectionButtons.length; j++) sectionButtons[j].btn.text = sectionButtons[j].letter;
             return;
         }
-        var idx = curIdx(ctx);
-        var name = ctx.mk.keyValue(idx).comment;
-        status.text = idx + " / " + ctx.mk.numKeys + " : " + (name === "" ? "（未命名）" : name);
+        var loc = Core.locate(ctx.mk, ctx.comp.time, ctx.comp.frameDuration);
+        if (loc.exists) {
+            var cur = ctx.mk.keyValue(loc.idx).comment;
+            status.text = loc.idx + " / " + ctx.mk.numKeys + " : " + (cur === "" ? "（未命名）" : cur) + " → 押すと付け替え";
+        } else {
+            status.text = "マーカーなし → 押すと追加（全" + ctx.mk.numKeys + "個）";
+        }
         // A/B/C ボタンに「今押したら付く名前」を表示
         for (var i = 0; i < sectionButtons.length; i++) {
             var sb = sectionButtons[i];
-            sb.btn.text = Core.resolveSection(ctx.mk, idx, sb.letter, OPTS);
+            sb.btn.text = nameFor(ctx, sb.letter);
         }
     }
 

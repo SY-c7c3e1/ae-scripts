@@ -130,3 +130,60 @@ test("resolveSection: 2桁の番号も扱える", () => {
     Core.setName(mk, 1, "10C", SOPTS);
     assert.equal(Core.resolveSection(mk, 2, "A", SOPTS), "11A");
 });
+
+// ── 追加モード（CTI位置にマーカーを打つ） ─────────────────────
+const { MockMarkerValue } = require("../../testing/ae-mock.js");
+const newMV = () => new MockMarkerValue("");
+const FD = 1 / 30;
+
+test("locate: 上にある / 間 / 先頭より前 / 最後より後", () => {
+    const mk = prop([10, 20]);
+    assert.deepEqual(Core.locate(mk, 10, FD), { exists: true, idx: 1 });
+    assert.deepEqual(Core.locate(mk, 20 - FD * 0.4, FD), { exists: true, idx: 2 });
+    assert.deepEqual(Core.locate(mk, 15, FD), { exists: false, idx: 2 });
+    assert.deepEqual(Core.locate(mk, 0, FD), { exists: false, idx: 1 });
+    assert.deepEqual(Core.locate(mk, 30, FD), { exists: false, idx: 3 });
+    assert.deepEqual(Core.locate(prop([]), 5, FD), { exists: false, idx: 1 });
+});
+
+test("addAt: マーカーが無いレイヤーにも打てる", () => {
+    const mk = prop([]);
+    Core.addAt(mk, 5, FD, "intro", SOPTS, newMV);
+    assert.deepEqual(mk._dump(), [{ time: 5, comment: "01_intro" }]);
+});
+
+test("addAt: 既にマーカーがある位置は名前だけ付け替える（増えない）", () => {
+    const mk = prop([10]);
+    Core.addAt(mk, 10, FD, "1A", SOPTS, newMV);
+    assert.equal(mk.numKeys, 1);
+    assert.equal(mk.keyValue(1).label, 3);   // 色は元のまま
+    assert.deepEqual(names(mk), ["01_1A"]);
+});
+
+test("addAt: 再生しながら順に押す想定 A B C A … で番号が自動で付く", () => {
+    const mk = prop([]);
+    ["intro", "A", "B", "C", "A", "atk", "C", "outro"].forEach((k, i) => {
+        const loc = Core.locate(mk, i * 10, FD);
+        const name = k.length === 1 ? Core.resolveSection(mk, loc.idx, k, SOPTS) : k;
+        Core.addAt(mk, i * 10, FD, name, SOPTS, newMV);
+    });
+    assert.deepEqual(names(mk), ["01_intro", "02_1A", "03_1B", "04_1C", "05_2A", "atk", "06_2C", "07_outro"]);
+});
+
+test("addAt: 途中に後から差し込むと、後ろの連番がずれる", () => {
+    const mk = prop([]);
+    Core.addAt(mk, 0, FD, "intro", SOPTS, newMV);
+    Core.addAt(mk, 20, FD, "1B", SOPTS, newMV);
+    const loc = Core.locate(mk, 10, FD);
+    assert.equal(Core.resolveSection(mk, loc.idx, "A", SOPTS), "1A"); // 前は intro だけ
+    Core.addAt(mk, 10, FD, "1A", SOPTS, newMV);
+    assert.deepEqual(names(mk), ["01_intro", "02_1A", "03_1B"]);
+});
+
+test("removeAt: CTI位置のマーカーを消して振り直す / 無ければ何もしない", () => {
+    const mk = prop([]);
+    [["intro", 0], ["1A", 10], ["1B", 20]].forEach(([n, t]) => Core.addAt(mk, t, FD, n, SOPTS, newMV));
+    assert.equal(Core.removeAt(mk, 15, FD, SOPTS), false);
+    assert.equal(Core.removeAt(mk, 10, FD, SOPTS), true);
+    assert.deepEqual(names(mk), ["01_intro", "02_1B"]);
+});
